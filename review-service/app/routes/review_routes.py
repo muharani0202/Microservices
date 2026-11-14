@@ -1,7 +1,7 @@
 # app/routes/review_routes.py
 # Hanya memetakan method dan path ke fungsi controller, tanpa logika apa pun.
 
-from flask import Blueprint
+from flask import Blueprint # pyright: ignore[reportMissingImports]
 from app.controllers import review_controller as controller
 
 review_bp = Blueprint("reviews", __name__)

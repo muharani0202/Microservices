@@ -1,0 +1,337 @@
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #f5f6fa;
+  color: #222;
+}
+
+.navbar {
+  background: #1e3a8a;
+  color: white;
+  padding: 16px 5%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+}
+
+.navbar nav {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.navbar a {
+  color: white;
+  text-decoration: none;
+}
+
+.navbar a.active {
+  font-weight: bold;
+  text-decoration: underline;
+}
+
+.navbar select {
+  margin-left: 8px;
+  padding: 6px;
+}
+
+.container {
+  max-width: 1100px;
+  margin: 30px auto;
+  padding: 0 20px;
+}
+
+.product-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 20px;
+}
+
+.card {
+  background: white;
+  padding: 20px;
+  margin-bottom: 15px;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.card a {
+  color: #1e3a8a;
+  text-decoration: none;
+}
+
+.price {
+  color: #15803d;
+  font-weight: bold;
+  font-size: 18px;
+}
+
+.muted {
+  color: #777;
+}
+
+.stars {
+  color: #eab308;
+}
+
+.form {
+  background: white;
+  padding: 20px;
+  margin: 20px 0;
+  border-radius: 8px;
+}
+
+.form label {
+  display: block;
+  margin: 12px 0;
+}
+
+.form select,
+.form textarea {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  margin-top: 6px;
+}
+
+button {
+  padding: 9px 14px;
+  margin: 5px;
+  border: none;
+  border-radius: 5px;
+  background: #1e3a8a;
+  color: white;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.alert-error {
+  color: #b91c1c;
+  background: #fee2e2;
+  padding: 12px;
+  border-radius: 6px;
+}
+
+/* NAVBAR RESPONSIVE */
+@media (max-width: 600px) {
+  .navbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .navbar nav {
+    flex-wrap: wrap;
+  }
+}
+
+/* ================================
+   REVIEW FORM
+================================ */
+
+.character-count {
+  display: block;
+  text-align: right;
+  color: #777;
+  font-size: 12px;
+  margin-top: 5px;
+}
+
+/* ================================
+   REVIEW MODAL
+================================ */
+
+.review-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(4px);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+  z-index: 9999;
+  animation: modalFadeIn 0.2s ease;
+}
+
+.review-modal {
+  width: 100%;
+  max-width: 420px;
+  background: #ffffff;
+  color: #222;
+  border-radius: 18px;
+  padding: 32px 26px;
+  text-align: center;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
+  animation: modalSlideIn 0.25s ease;
+}
+
+.review-modal-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 0 auto 20px;
+  font-size: 38px;
+  font-weight: bold;
+}
+
+.review-modal-icon.success {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.review-modal-icon.error {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.review-modal h2 {
+  font-size: 23px;
+  margin: 0 0 12px;
+  color: #1f2937;
+}
+
+.review-modal p {
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.7;
+  margin-bottom: 24px;
+}
+
+.review-modal-button {
+  width: 100%;
+  padding: 12px 20px;
+  margin: 0;
+  border-radius: 9px;
+  background: #1e3a8a;
+  color: white;
+  font-size: 15px;
+  font-weight: 600;
+  transition: background 0.2s ease;
+}
+
+.review-modal-button:hover {
+  background: #1d4ed8;
+}
+
+@keyframes modalFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 480px) {
+  .review-modal {
+    padding: 28px 20px;
+  }
+
+  .review-modal h2 {
+    font-size: 20px;
+  }
+}
+
+/* ================================
+   CART / KERANJANG BELANJA
+================================ */
+
+/* 4 produk dalam satu baris */
+.cart-items-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  align-items: stretch;
+}
+
+/* Kartu produk keranjang */
+.cart-item {
+  padding: 16px;
+  margin-bottom: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Gambar produk */
+.cart-product-image {
+  width: 100%;
+  height: 180px;
+  background: #f5f5f5;
+  margin-bottom: 15px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.cart-product-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.cart-image-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #777;
+}
+
+/* Tombol dalam kartu keranjang */
+.cart-item button {
+  margin: 4px 2px;
+}
+
+/* Tablet: 2 produk per baris */
+@media (max-width: 900px) {
+  .cart-items-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* HP: 1 produk per baris */
+@media (max-width: 550px) {
+  .cart-items-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.review-product-button {
+  display: block;
+  width: 100%;
+  margin: 10px 0 0;
+  padding: 12px;
+  background: #15803d;
+  color: white;
+  border-radius: 6px;
+  font-weight: bold;
+}
+
+.review-product-button:hover {
+  background: #166534;
+}

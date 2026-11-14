@@ -1,49 +1,13 @@
-# Menjalankan review-service beserta database MongoDB miliknya, ditambah product-service
-# (folder ../product-service) karena review-service memeriksa produk ke sana.
-# Nanti compose dari semua service akan digabung jadi satu.
 
 services:
-  review-service:
-    build: .
-    ports:
-      - "3002:3002"
-    environment:
-      HOST: 0.0.0.0
-      PORT: 3002
-      FLASK_DEBUG: 1
-      MONGO_URI: mongodb://appuser:apppassword@review-db:27017/?authSource=admin
-      MONGO_DB_NAME: reviewdb
-      PRODUCT_SERVICE_URL: http://product-service:3000
-    depends_on:
-      review-db:
-        condition: service_healthy
-      product-service:
-        condition: service_started
 
-  review-db:
-    image: mongo:7
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: appuser
-      MONGO_INITDB_ROOT_PASSWORD: apppassword
-    ports:
-      - "27017:27017"
-    volumes:
-      - review-db-data:/data/db
-    healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 10s
-      retries: 5
-      start_period: 20s
-      timeout: 5s
-
-  # product-service dari panduan sebelumnya. Folder product-service harus sejajar
-  # dengan folder review-service, karena build dan init.sql dirujuk lewat ../product-service.
-  # Di dalam jaringan Docker, review-service memanggilnya lewat nama service: product-service:3000.
+  # ==================== PRODUCT SERVICE ====================
   product-service:
-    build: ../product-service
+    build: ./product-service
     ports:
       - "3000:3000"
     environment:
+      PORT: "3000"
       DB_HOST: product-db
       DB_USER: appuser
       DB_PASSWORD: apppassword
@@ -55,64 +19,167 @@ services:
   product-db:
     image: mysql:8.0
     environment:
-      MYSQL_ROOT_PASSWORD: rootpassword
       MYSQL_DATABASE: productdb
       MYSQL_USER: appuser
       MYSQL_PASSWORD: apppassword
-    ports:
-      - "3306:3306"
+      MYSQL_ROOT_PASSWORD: rootpassword
     volumes:
       - product-db-data:/var/lib/mysql
-      - ../product-service/database/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./product-service/database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "--host=localhost", "--user=root", "--password=rootpassword"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
       interval: 10s
+      timeout: 5s
       retries: 5
       start_period: 30s
+
+  # ==================== CART SERVICE ====================
+  cart-service:
+    build: ./cart-service
+    ports:
+      - "3001:3001"
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: ""
+      PORT: "3001"
+      DB_CONNECTION: pgsql
+      DB_HOST: cart-db
+      DB_PORT: "5432"
+      DB_DATABASE: cartdb
+      DB_USERNAME: appuser
+      DB_PASSWORD: apppassword
+      LOG_CHANNEL: stderr
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+      PRODUCT_SERVICE_URL: http://product-service:3000
+    volumes:
+      - cart-app-key:/var/lib/app-key
+    command: >
+      sh -c "
+      set -e &&
+      mkdir -p /var/lib/app-key &&
+      if [ ! -s /var/lib/app-key/APP_KEY ]; then
+        php -r 'echo \"base64:\".base64_encode(random_bytes(32));' > /var/lib/app-key/APP_KEY;
+      fi &&
+      export APP_KEY=$$(cat /var/lib/app-key/APP_KEY) &&
+      chmod -R 777 storage bootstrap/cache &&
+      php artisan config:clear &&
+      php artisan migrate --force &&
+      php artisan serve --host=0.0.0.0 --port=3001
+      "
+    depends_on:
+      cart-db:
+        condition: service_healthy
+      product-service:
+        condition: service_started
+
+  cart-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: cartdb
+      POSTGRES_USER: appuser
+      POSTGRES_PASSWORD: apppassword
+    ports:
+      - "5433:5432"
+    volumes:
+      - cart-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U appuser -d cartdb"]
+      interval: 10s
       timeout: 5s
+      retries: 5
 
-  # Opsional: aktifkan kalau ingin menjalankan ketiga service sekaligus. Caranya: blok
-  # "# cart-service:" sampai akhir healthcheck cart-db, lalu tekan Ctrl+/ di VS Code
-  # (atau hapus karakter "#" beserta satu spasi sesudahnya di tiap baris).
-  # Port tidak bentrok: product 3000, MySQL 3306, cart 3001, PostgreSQL 5432,
-  # review 3002, MongoDB 27017.
-  #
-  # cart-service:
-  #   build: ../cart-service
-  #   ports:
-  #     - "3001:3001"
-  #   environment:
-  #     DB_CONNECTION: pgsql
-  #     DB_HOST: cart-db
-  #     DB_PORT: 5432
-  #     DB_DATABASE: cartdb
-  #     DB_USERNAME: appuser
-  #     DB_PASSWORD: apppassword
-  #     PRODUCT_SERVICE_URL: http://product-service:3000
-  #     LOG_CHANNEL: stderr
-  #   depends_on:
-  #     cart-db:
-  #       condition: service_healthy
-  #     product-service:
-  #       condition: service_started
-  #
-  # cart-db:
-  #   image: postgres:16-alpine
-  #   environment:
-  #     POSTGRES_DB: cartdb
-  #     POSTGRES_USER: appuser
-  #     POSTGRES_PASSWORD: apppassword
-  #   ports:
-  #     - "5432:5432"
-  #   volumes:
-  #     - cart-db-data:/var/lib/postgresql/data
-  #   healthcheck:
-  #     test: ["CMD-SHELL", "pg_isready -U appuser -d cartdb"]
-  #     interval: 10s
-  #     retries: 5
-  #     timeout: 5s
+  # ==================== REVIEW DATABASE ====================
+  review-db:
+    image: mongo:7.0
+    ports:
+      - "27017:27017"
+    volumes:
+      - review-db-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
+  # ==================== REVIEW SERVICE ====================
+  review-service:
+    build: ./review-service
+    ports:
+      - "3002:3002"
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3002"
+      MONGO_URI: mongodb://review-db:27017
+      MONGO_DB_NAME: reviewdb
+      PRODUCT_SERVICE_URL: http://product-service:3000
+    depends_on:
+      review-db:
+        condition: service_healthy
+      product-service:
+        condition: service_started
+
+  # ==================== ORDER SERVICE ====================
+  order-service:
+    build: ./order-service
+    ports:
+      - "3003:8000"
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: ""
+      PORT: "8000"
+      DB_CONNECTION: mysql
+      DB_HOST: order-db
+      DB_PORT: "3306"
+      DB_DATABASE: orderdb
+      DB_USERNAME: root
+      DB_PASSWORD: rootpassword
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+      CART_SERVICE_URL: http://cart-service:3001
+      PRODUCT_SERVICE_URL: http://product-service:3000
+    volumes:
+      - order-app-key:/var/lib/app-key
+    command: >
+      sh -c "
+      set -e &&
+      mkdir -p /var/lib/app-key &&
+      if [ ! -s /var/lib/app-key/APP_KEY ]; then
+        php -r 'echo \"base64:\".base64_encode(random_bytes(32));' > /var/lib/app-key/APP_KEY;
+      fi &&
+      export APP_KEY=$$(cat /var/lib/app-key/APP_KEY) &&
+      chmod -R 777 storage bootstrap/cache &&
+      php artisan config:clear &&
+      php artisan migrate --force &&
+      php artisan serve --host=0.0.0.0 --port=8000
+      "
+    depends_on:
+      order-db:
+        condition: service_healthy
+
+  order-db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: orderdb
+      MYSQL_ROOT_PASSWORD: rootpassword
+    ports:
+      - "3307:3306"
+    volumes:
+      - order-db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+# ==================== PERSISTENT VOLUMES ====================
 volumes:
-  review-db-data:
   product-db-data:
-  # cart-db-data: # untuk blok cart-service
+  cart-db-data:
+  order-db-data:
+  review-db-data:
+  cart-app-key:
+  order-app-key:

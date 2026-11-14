@@ -1,10 +1,12 @@
+
 # app/__init__.py
 # Pabrik aplikasi (application factory): merakit Flask app, koneksi database, routes,
 # dan penanganan error umum dalam satu fungsi create_app().
 
 import logging
-from dotenv import load_dotenv
-from flask import Flask, jsonify
+from dotenv import load_dotenv # pyright: ignore[reportMissingImports]
+from flask import Flask, jsonify # pyright: ignore[reportMissingImports]
+from flask_cors import CORS # pyright: ignore[reportMissingModuleSource]
 
 from app.database import init_db
 from app.routes.review_routes import review_bp
@@ -15,6 +17,7 @@ def create_app():
     load_dotenv()
 
     app = Flask(__name__)
+    CORS(app)
     app.logger.setLevel(logging.INFO)
 
     init_db()
