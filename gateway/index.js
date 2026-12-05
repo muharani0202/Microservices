@@ -1,7 +1,17 @@
 
 import express from 'express';
 import cors from 'cors';
-import { createProxyMiddleware } from 'http-proxy-middleware';
+import {
+    createProxyMiddleware,
+    fixRequestBody
+} from 'http-proxy-middleware';
+
+import {
+    authenticate,
+    login,
+    rejectUnauthenticated
+} from './auth.js';
+import { authorize } from './policy.js';
 
 const PORT = process.env.PORT ?? 8080;
 
@@ -14,6 +24,20 @@ const app = express();
 
 app.use(cors());
 
+// Login menggunakan JWT
+app.post('/auth/login', express.json(), login);
+
+// Mengambil profil pengguna berdasarkan token
+app.get('/auth/me', authenticate, (req, res) => {
+    if (!req.user) {
+        return rejectUnauthenticated(req, res);
+    }
+
+    res.json({
+        message: 'Berhasil mengambil profil',
+        data: req.user
+    });
+});
 
 // Aggregation: produk beserta rating dalam satu response
 app.get('/catalog', async (req, res) => {
@@ -46,7 +70,6 @@ app.get('/catalog', async (req, res) => {
                         rating: data.summary
                     };
                 } catch {
-                    // Produk tetap ditampilkan meskipun review gagal
                     return {
                         ...product,
                         rating: null
@@ -59,6 +82,7 @@ app.get('/catalog', async (req, res) => {
             message: 'Berhasil mengambil katalog',
             data: catalog
         });
+
     } catch {
         res.status(503).json({
             message: 'Product service tidak dapat dihubungi, coba lagi nanti'
@@ -66,7 +90,25 @@ app.get('/catalog', async (req, res) => {
     }
 });
 
+// Semua request berikutnya membaca token terlebih dahulu
+app.use(authenticate);
+app.use(authorize);
 
+// Meneruskan identitas pengguna yang sudah diverifikasi gateway
+function forwardIdentity(proxyReq, req) {
+    proxyReq.removeHeader('authorization');
+    proxyReq.removeHeader('x-user-id');
+    proxyReq.removeHeader('x-user-role');
+
+    if (req.user) {
+        proxyReq.setHeader('X-User-Id', String(req.user.id));
+        proxyReq.setHeader('X-User-Role', req.user.role);
+    }
+
+    fixRequestBody(proxyReq, req);
+}
+
+// Daftar layanan microservices
 const routes = {
     '/products': PRODUCT_URL,
     '/carts': CART_URL,
@@ -75,13 +117,34 @@ const routes = {
 };
 
 for (const [path, target] of Object.entries(routes)) {
-    app.use(createProxyMiddleware({
-        target,
-        changeOrigin: true,
-        pathFilter: path
-    }));SS
+    app.use(
+        createProxyMiddleware({
+            target,
+            changeOrigin: true,
+            pathFilter: path,
+            on: {
+                proxyReq: forwardIdentity
+            }
+        })
+    );
 }
 
+// Penanganan error
+app.use((error, req, res, next) => {
+    if (error.type === 'entity.parse.failed') {
+        return res.status(400).json({
+            message: 'Body request harus berupa JSON yang valid'
+        });
+    }
+
+    console.error(error);
+
+    res.status(500).json({
+        message: 'Terjadi kesalahan di gateway'
+    });
+});
+
+// Menjalankan gateway
 app.listen(PORT, (error) => {
     if (error) {
         console.error(`Gateway gagal berjalan: ${error.message}`);

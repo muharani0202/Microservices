@@ -51,7 +51,7 @@
 .product-modal-price {
   font-size: 23px;
   font-weight: bold;
-  color: #2563eb;
+  color: #7B263A;
 }
 
 .product-modal-description,
@@ -72,7 +72,7 @@
   padding: 13px;
   border: none;
   border-radius: 8px;
-  background: #2563eb;
+  background: #7B263A;
   color: white;
   font-size: 16px;
   font-weight: bold;
@@ -80,7 +80,7 @@
 }
 
 .product-modal-add:hover {
-  background: #1d4ed8;
+  background: #5A1828;
 }
 
 .product-modal-add:disabled {
@@ -89,7 +89,7 @@
 }
 
 .product-modal-error {
-  color: #dc2626;
+  color: #9B3548;
   margin-top: 12px;
 }
 
@@ -100,7 +100,7 @@
   object-fit: contain;
   margin: 0 auto 16px;
   border-radius: 8px;
-  background: #fff;
+  background: #FFFDFA;
 }
 
 .product-modal-no-image {
