@@ -1,7 +1,7 @@
 
 services:
 
-  # ==================== PRODUCT SERVICE ====================
+   # ==================== PRODUCT SERVICE ====================
   product-service:
     build: ./product-service
     ports:
@@ -104,7 +104,6 @@ services:
       retries: 5
 
   # ==================== REVIEW SERVICE ====================
-    # ==================== REVIEW SERVICE ====================
   review-service:
     build: ./review-service
     ports:
@@ -174,14 +173,22 @@ services:
       start_period: 30s
 
 
-  # ==================== API GATEWAY ====================
     # ==================== API GATEWAY ====================
   gateway:
     build: ./gateway
     ports:
       - "8080:8080"
     environment:
+      PROXY_TIMEOUT_MS: "3000"
+      UPSTREAM_TIMEOUT_MS: "800"
       PORT: "8080"
+      UPSTREAM_RETRIES: "2"
+      RETRY_BASE_MS: "100"
+      RETRY_CAP_MS: "1000"
+      BREAKER_THRESHOLD: "5"
+      BREAKER_RESET_MS: "10000"
+      STALE_MAX_MS: "600000"
+      REQUEST_BUDGET_MS: "2500"
       JWT_SECRET: ${JWT_SECRET}
       PRODUCT_URL: http://product-service:3000
       CART_URL: http://cart-service:3001

@@ -1,155 +1,266 @@
 
-import express from 'express';
-import cors from 'cors';
-import {
-    createProxyMiddleware,
-    fixRequestBody
-} from 'http-proxy-middleware';
+import express from 'express'
+import cors from 'cors'
 
 import {
     authenticate,
     login,
     rejectUnauthenticated
-} from './auth.js';
-import { authorize } from './policy.js';
+} from './auth.js'
 
-const PORT = process.env.PORT ?? 8080;
+import { authorize } from './policy.js'
+import { createBreaker } from './resilience.js'
 
-const PRODUCT_URL = process.env.PRODUCT_URL ?? 'http://localhost:3000';
-const CART_URL = process.env.CART_URL ?? 'http://localhost:3001';
-const REVIEW_URL = process.env.REVIEW_URL ?? 'http://localhost:3002';
-const ORDER_URL = process.env.ORDER_URL ?? 'http://localhost:3003';
+import {
+    PORT,
+    PRODUCT_URL,
+    CART_URL,
+    REVIEW_URL,
+    ORDER_URL,
+    STALE_MAX_MS
+} from './config.js'
 
-const app = express();
+import { fetchWithRetry } from './upstream.js'
+import { proxyWithBreaker } from './proxy.js'
 
-app.use(cors());
+// Cache katalog terakhir yang berhasil diambil
+let lastGood = null
+
+// Circuit Breaker untuk setiap microservice
+const breakers = {
+    product: createBreaker('product-service'),
+    cart: createBreaker('cart-service'),
+    review: createBreaker('review-service'),
+    order: createBreaker('order-service')
+}
+
+// Inisialisasi Express
+const app = express()
+
+app.use(cors())
+app.use(express.json())
+app.use(express.urlencoded({ extended: true }))
+
+// ==========================================
+// AUTHENTICATION
+// ==========================================
 
 // Login menggunakan JWT
-app.post('/auth/login', express.json(), login);
+app.post('/auth/login', login)
 
 // Mengambil profil pengguna berdasarkan token
 app.get('/auth/me', authenticate, (req, res) => {
     if (!req.user) {
-        return rejectUnauthenticated(req, res);
+        return rejectUnauthenticated(req, res)
     }
 
-    res.json({
+    return res.json({
         message: 'Berhasil mengambil profil',
         data: req.user
-    });
-});
+    })
+})
 
-// Aggregation: produk beserta rating dalam satu response
+// ==========================================
+// AGGREGATION DAN FALLBACK
+// ==========================================
+
+// Mengambil produk beserta rating
 app.get('/catalog', async (req, res) => {
+    const degraded = new Set()
+
     try {
-        const productResponse = await fetch(`${PRODUCT_URL}/products`);
+        // Mengambil data produk dengan Retry
+        const productResponse = await fetchWithRetry(
+            `${PRODUCT_URL}/products`,
+            breakers.product
+        )
 
         if (!productResponse.ok) {
-            return res.status(502).json({
-                message: 'Product service mengembalikan error'
-            });
+            throw new Error('Product service error')
         }
 
-        const { data: products } = await productResponse.json();
+        const { data: products } = await productResponse.json()
 
+        // Menggabungkan produk dan rating
         const catalog = await Promise.all(
             products.map(async (product) => {
                 try {
-                    const reviewResponse = await fetch(
-                        `${REVIEW_URL}/reviews/product/${product.id}`
-                    );
+                    const reviewResponse = await fetchWithRetry(
+                        `${REVIEW_URL}/reviews/product/${product.id}`,
+                        breakers.review
+                    )
 
                     if (!reviewResponse.ok) {
-                        throw new Error('review-service error');
+                        throw new Error('Review service error')
                     }
 
-                    const { data } = await reviewResponse.json();
+                    const { data } = await reviewResponse.json()
 
                     return {
                         ...product,
                         rating: data.summary
-                    };
-                } catch {
+                    }
+
+                } catch (error) {
+                    console.error(
+                        'Review service gagal:',
+                        error.message
+                    )
+
+                    degraded.add('review-service')
+
                     return {
                         ...product,
                         rating: null
-                    };
+                    }
                 }
             })
-        );
+        )
 
-        res.json({
+        // Menyimpan katalog terakhir yang berhasil
+        lastGood = {
+            data: catalog,
+            timestamp: Date.now()
+        }
+
+        return res.json({
             message: 'Berhasil mengambil katalog',
-            data: catalog
-        });
-
-    } catch {
-        res.status(503).json({
-            message: 'Product service tidak dapat dihubungi, coba lagi nanti'
-        });
-    }
-});
-
-// Semua request berikutnya membaca token terlebih dahulu
-app.use(authenticate);
-app.use(authorize);
-
-// Meneruskan identitas pengguna yang sudah diverifikasi gateway
-function forwardIdentity(proxyReq, req) {
-    proxyReq.removeHeader('authorization');
-    proxyReq.removeHeader('x-user-id');
-    proxyReq.removeHeader('x-user-role');
-
-    if (req.user) {
-        proxyReq.setHeader('X-User-Id', String(req.user.id));
-        proxyReq.setHeader('X-User-Role', req.user.role);
-    }
-
-    fixRequestBody(proxyReq, req);
-}
-
-// Daftar layanan microservices
-const routes = {
-    '/products': PRODUCT_URL,
-    '/carts': CART_URL,
-    '/reviews': REVIEW_URL,
-    '/orders': ORDER_URL
-};
-
-for (const [path, target] of Object.entries(routes)) {
-    app.use(
-        createProxyMiddleware({
-            target,
-            changeOrigin: true,
-            pathFilter: path,
-            on: {
-                proxyReq: forwardIdentity
+            data: catalog,
+            meta: {
+                stale: false,
+                degraded: [...degraded]
             }
         })
-    );
+
+    } catch (error) {
+        console.error('Catalog error:', error.message)
+
+        // Memeriksa ketersediaan cache
+        if (
+            lastGood &&
+            Date.now() - lastGood.timestamp <= STALE_MAX_MS
+        ) {
+            console.log(
+                'Fallback: menggunakan katalog dari cache'
+            )
+
+            res.set('X-Cache', 'stale')
+
+            return res.json({
+                message: 'Berhasil mengambil katalog dari cache',
+                data: lastGood.data,
+                meta: {
+                    stale: true,
+                    degraded: ['product-service']
+                }
+            })
+        }
+
+        return res.status(503).json({
+            message: 'Product service tidak tersedia dan cache tidak ditemukan',
+            meta: {
+                stale: false,
+                degraded: ['product-service']
+            }
+        })
+    }
+})
+
+// ==========================================
+// AUTHORIZATION
+// ==========================================
+
+// Request berikutnya harus menggunakan autentikasi
+app.use(authenticate)
+app.use(authorize)
+
+// ==========================================
+// CIRCUIT BREAKER STATUS
+// ==========================================
+
+// Melihat kondisi Circuit Breaker (khusus admin)
+app.get('/health/circuits', (req, res) => {
+    return res.json({
+        message: 'Status Circuit Breaker',
+        data: Object.fromEntries(
+            Object.entries(breakers).map(([name, breaker]) => [
+                name,
+                breaker.getState()
+            ])
+        )
+    })
+})
+
+// ==========================================
+// ROUTING MICROSERVICES
+// ==========================================
+
+// Daftar layanan dan Circuit Breaker masing-masing
+const routes = {
+    '/products': {
+        target: PRODUCT_URL,
+        breaker: breakers.product
+    },
+    '/carts': {
+        target: CART_URL,
+        breaker: breakers.cart
+    },
+    '/reviews': {
+        target: REVIEW_URL,
+        breaker: breakers.review
+    },
+    '/orders': {
+        target: ORDER_URL,
+        breaker: breakers.order
+    }
 }
 
-// Penanganan error
+// Meneruskan request melalui Proxy
+for (const [path, config] of Object.entries(routes)) {
+    app.use(path, (req, res, next) => {
+        proxyWithBreaker(
+            req,
+            res,
+            config.target,
+            config.breaker
+        ).catch(next)
+    })
+}
+
+// ==========================================
+// ERROR HANDLING
+// ==========================================
+
 app.use((error, req, res, next) => {
     if (error.type === 'entity.parse.failed') {
         return res.status(400).json({
             message: 'Body request harus berupa JSON yang valid'
-        });
+        })
     }
 
-    console.error(error);
+    console.error(error)
 
-    res.status(500).json({
-        message: 'Terjadi kesalahan di gateway'
-    });
-});
+    if (!res.headersSent) {
+        return res.status(500).json({
+            message: 'Terjadi kesalahan di gateway'
+        })
+    }
 
-// Menjalankan gateway
+    return next(error)
+})
+
+// ==========================================
+// MENJALANKAN API GATEWAY
+// ==========================================
+
 app.listen(PORT, (error) => {
     if (error) {
-        console.error(`Gateway gagal berjalan: ${error.message}`);
-        process.exit(1);
+        console.error(
+            `Gateway gagal berjalan: ${error.message}`
+        )
+
+        process.exit(1)
     }
 
-    console.log(`Gateway di http://localhost:${PORT}`);
-});
+    console.log(`Gateway di http://localhost:${PORT}`)
+})

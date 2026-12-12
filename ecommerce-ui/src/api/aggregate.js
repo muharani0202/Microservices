@@ -4,18 +4,20 @@ import { getCart } from './cartApi';
 import { getProduct } from './productApi';
 import { getProductReviews } from './reviewApi';
 
-// Daftar produk beserta rating dari API Gateway.
+// Daftar produk beserta ringkasan rating dari API Gateway.
 export async function getProductsWithRating() {
-  const response = await request(
+  const { data, meta } = await request(
     import.meta.env.VITE_PRODUCT_URL,
     '/catalog'
   );
 
-  return response.data.map((product) => ({
+  const products = data.map((product) => ({
     ...product,
     rating: product.rating?.average_rating ?? null,
     totalReviews: product.rating?.total_reviews ?? 0,
   }));
+
+  return { products, meta };
 }
 
 // Detail satu produk beserta review.

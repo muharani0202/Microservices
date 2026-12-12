@@ -12,6 +12,9 @@ const ALL = [...READ, ...WRITE]
 // access: 'login' = harus login
 // access: 'admin' = harus admin
 const rules = [
+    // Keadaan circuit breaker khusus admin
+    { methods: READ, path: /^\/health\/circuits$/, access: 'admin' },
+
     // Siapa saja boleh membaca produk dan review
     { methods: READ, path: /^\/products(\/\d+)?$/, access: 'public' },
     { methods: READ, path: /^\/reviews\/product\/\d+$/, access: 'public' },

@@ -62,6 +62,13 @@ function productPayload(body) {
 
 async function index(req, res) {
     try {
+        // Simulasi keterlambatan untuk pengujian Timeout Pattern
+        const testDelayMs = Number(process.env.PRODUCT_TEST_DELAY_MS || 0);
+
+        if (testDelayMs > 0) {
+            await new Promise(resolve => setTimeout(resolve, testDelayMs));
+        }
+
         const products = await productModel.getAllProducts();
         res.status(200).json({ data: products });
     } catch (error) {
